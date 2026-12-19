@@ -1,0 +1,74 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Flutter project structure
+        run: |
+          flutter create --org com.quizhighlighter --project-name quiz_highlighter tmp_project
+          cp -r tmp_project/android .
+          cp tmp_project/pubspec.yaml .
+          mkdir -p lib
+          rm -rf tmp_project
+
+      - name: Write pubspec.yaml
+        run: |
+          cat > pubspec.yaml << 'EOF'
+          name: quiz_highlighter
+          description: Quiz answer highlighter
+          publish_to: 'none'
+          version: 1.0.0+1
+
+          environment:
+            sdk: '>=3.0.0 <4.0.0'
+
+          dependencies:
+            flutter:
+              sdk: flutter
+            flutter_overlay_window: ^0.5.0
+            google_mlkit_text_recognition: ^0.13.0
+            shared_preferences: ^2.2.2
+            image: ^4.1.7
+
+          flutter:
+            uses-material-design: true
+          EOF
+
+      - name: Write AndroidManifest permissions
+        run: |
+          python3 - << 'PYEOF'
+          import re
+          path = 'android/app/src/main/AndroidManifest.xml'
+          content = open(path).read()
+          perms = '''
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+          '''
+          content = content.replace('<application', perms + '\n    <application')
+          open(path, 'w').write(content)
+          PYEOF
+
+      - run: flutter pub get
+
+      - run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
